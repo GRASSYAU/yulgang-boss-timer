@@ -16,7 +16,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="打王計時器">
 
-    <link rel="stylesheet" href="style.css">
+    <!-- 檔名後面的 ?v=數字 是版本號：每次改了 style.css、bosses.js 或 app.js，就把數字加一，
+         瀏覽器才會重新下載新檔，不會拿快取裡的舊檔來用 -->
+    <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body data-tab="timers">
 
@@ -69,8 +71,8 @@
         <button type="button" class="tab-button" data-tab="settings"><span class="tab-icon">⚙️</span>設定</button>
     </nav>
 
-<script src="bosses.js"></script>
-<script src="app.js"></script>
+<script src="bosses.js?v=3"></script>
+<script src="app.js?v=3"></script>
 
 </body>
 </html>
