@@ -509,6 +509,8 @@
                 height: 38px;
                 padding: 0;
                 font-size: 16px;     /* iPhone 上輸入框字體小於 16px 會自動放大畫面，所以固定 16px */
+                -webkit-appearance: none;   /* 拿掉 iPhone 預設的輸入框內陰影 */
+                appearance: none;
             }
             .time-input-group button {
                 flex-shrink: 0;
