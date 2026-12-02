@@ -1,20 +1,55 @@
+// =====================================================================
+// 提醒設定
+// =====================================================================
+
+// 提醒門檻表：由早到晚排列，倒數每「走進」新的一格就提醒一次。
+//   ms       剩餘時間小於等於多少毫秒，算是走進這一格
+//   sound    要播哪一種嗶聲（對應下面的 ALERT_SOUNDS）
+//   message  語音要念的句子
+const ALERT_STAGES = [
+    { ms: 15 * 60 * 1000, sound: '15min', message: name => `${name}將於15分鐘後重生` },
+    { ms: 10 * 60 * 1000, sound: '10min', message: name => `${name}將於10分鐘後重生` },
+    { ms:  5 * 60 * 1000, sound: '5min',  message: name => `${name}將於5分鐘後重生` },
+    { ms:  0,             sound: 'spawn', message: name => `${name}已經重生！請前往擊殺` }
+];
+
+// 嗶聲表：每一種提醒音由一到多個「音」組成。
+//   at    提醒開始後第幾秒響
+//   dur   響多久（秒）
+//   vol   起始音量（0～1），之後會漸弱到幾乎聽不見
+//   freq  音高（Hz）；有 freq2 的話，會在第 freq2At 秒換成 freq2
+const ALERT_SOUNDS = {
+    '15min': [{ at: 0,    dur: 0.3, vol: 0.2, freq: 784 }],
+    '10min': [{ at: 0,    dur: 0.3, vol: 0.2, freq: 880 }],
+    '5min':  [{ at: 0,    dur: 0.2, vol: 0.2, freq: 1046 },
+              { at: 0.25, dur: 0.2, vol: 0.2, freq: 1046 }],
+    'spawn': [{ at: 0,    dur: 1.2, vol: 0.3, freq: 659.25, freq2: 987.77, freq2At: 0.4 }]
+};
+
+// 固定王重生後，「已重生」保留顯示多久才自動換成下一場（毫秒）
+const FIXED_SPAWN_HOLD_MS = 3 * 60 * 1000;
+
+// 一則提醒（嗶聲＋語音）最多等多久（毫秒）；超過就當作卡住，強制換下一則
+const ALERT_TIMEOUT_MS = 15 * 1000;
+
+// =====================================================================
+// 狀態
+// =====================================================================
+
 let state = initialBossData.map((boss, index) => {
-    let initialTarget = null;
-    if (boss.type === 'fixed') {
-        initialTarget = getNextFixedTimestamp(boss.fixedTimes, boss.activeDays);
-    }
-    return {
+    let item = {
         ...boss,
         originalIndex: index,
         visible: true,
-        targetTimestamp: initialTarget,
+        targetTimestamp: null,
         inputH: "00",
         inputM: "00",
-        alert15Min: false,
-        alert10Min: false, 
-        alert5Min: false,  
-        alertSpawn: false  
+        alertStage: 0   // 提醒已經進行到 ALERT_STAGES 的第幾格（0 = 都還沒提醒，4 = 連重生都提醒過了）
     };
+    if (boss.type === 'fixed') {
+        setTarget(item, getCurrentFixedTarget(item, Date.now()));
+    }
+    return item;
 });
 
 let lastSortedOrder = "";
@@ -39,6 +74,8 @@ function toggleBossVisibility(originalIndex, isVisible) {
     let boss = state.find(b => b.originalIndex === originalIndex);
     if (boss) {
         boss.visible = isVisible;
+        // 隱藏期間不會提醒；重新顯示時把提醒進度對齊到現在，才不會補念已經過了的門檻
+        if (isVisible) syncAlertStage(boss, Date.now());
         lastSortedOrder = ""; 
         render();
     }
@@ -49,8 +86,9 @@ function isFixedDayActive(activeDays) {
     return activeDays.includes(today);
 }
 
-function getNextFixedTimestamp(fixedTimes, activeDays) {
-    let now = new Date();
+// 找出 fromTimestamp 之後最近的一場固定時間。不給 fromTimestamp 就從現在開始找。
+function getNextFixedTimestamp(fixedTimes, activeDays, fromTimestamp = Date.now()) {
+    let now = new Date(fromTimestamp);
     let targetDate = new Date(now);
     
     for (let i = 0; i < 7; i++) {
@@ -78,98 +116,284 @@ function getNextFixedTimestamp(fixedTimes, activeDays) {
     return null;
 }
 
-function speakMessage(text) {
-    if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        let utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'zh-TW';
-        
-        // 抓取所有內建語音
-        let voices = window.speechSynthesis.getVoices();
-        
-        // 嚴格篩選：必須是國語/中文（排除粵語 zh-HK 或 en 英文等），並且尋找男聲代號
-        let mandarinMaleVoice = voices.find(v => 
-            (v.lang === 'zh-CN' || v.lang === 'zh-TW' || v.lang === 'zh') && 
-            !v.lang.includes('HK') && !v.name.includes('Cantonese') && 
-            (v.name.includes('Yun') || v.name.includes('Male') || v.name.includes('Kangkang') || v.name.includes('Danny') || v.name.includes('David') || v.name.includes('Zhiwei'))
-        );
-        
-        if (mandarinMaleVoice) {
-            utterance.voice = mandarinMaleVoice;
-        }
+// 固定王「現在該顯示哪一場」。
+// 做法是把時間往回推 3 分鐘再找下一場：剛重生不到 3 分鐘的那一場還找得到（畫面顯示「已重生」），
+// 超過 3 分鐘就會找到真正的下一場。
+function getCurrentFixedTarget(boss, now) {
+    return getNextFixedTimestamp(boss.fixedTimes, boss.activeDays, now - FIXED_SPAWN_HOLD_MS);
+}
 
-        utterance.rate = 0.8; 
-        utterance.pitch = 0.7; // 男低音音調
-        window.speechSynthesis.speak(utterance);
+// 剩餘 remainMs 毫秒時，已經走進提醒門檻表的第幾格。
+// 例：剩 12 分鐘 → 1（只過了 15 分那格）；剩 3 分鐘 → 3；已重生 → 4。
+function countReachedStages(remainMs) {
+    return ALERT_STAGES.filter(stage => remainMs <= stage.ms).length;
+}
+
+// 把提醒進度對齊到現在：已經到了的門檻都當作提醒過，之後不會補念。
+function syncAlertStage(boss, now) {
+    boss.alertStage = boss.targetTimestamp ? countReachedStages(boss.targetTimestamp - now) : 0;
+}
+
+// 設定一隻王的倒數目標時間（null 代表清除）。
+// 所有「改目標時間」的地方都走這裡，提醒進度才會跟著對齊。
+function setTarget(boss, timestamp) {
+    boss.targetTimestamp = timestamp;
+    syncAlertStage(boss, Date.now());
+}
+
+// =====================================================================
+// 聲音：嗶聲（Web Audio API）＋語音（Speech Synthesis API）
+// =====================================================================
+
+// 全站共用的一個音效引擎（AudioContext）。
+// 瀏覽器規定「使用者點過網頁」才能出聲，所以它剛建立時通常是 suspended（暫停），
+// 要等 unlockSound() 在使用者互動時把它喚醒，才會變成 running（運作中）。
+const audioCtx = createAudioContext();
+
+const speechSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+let chineseVoices = [];       // 瀏覽器提供的中文語音清單
+let selectedVoice = null;     // 目前使用的語音（null = 交給瀏覽器自己挑）
+let pickedVoiceName = null;   // 使用者在下拉選單手動選的語音名稱
+let currentUtterance = null;  // 正在念的句子。留著是為了避免它還沒念完就被瀏覽器回收，收不到「念完」的通知
+
+// 提醒佇列：一則提醒 = 一組嗶聲 + 一句語音。同一秒有好幾則時會排隊，一則播完才播下一則。
+const alertQueue = [];
+let alertPlaying = false;
+
+// ---- 音效引擎 ----
+
+function createAudioContext() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    try {
+        return new AudioContextClass();
+    } catch (e) {
+        console.error('無法建立音效引擎：', e);
+        return null;
     }
 }
 
-// 確保語音清單載入完成
-if ('speechSynthesis' in window) {
-    window.speechSynthesis.onvoiceschanged = () => {
-        window.speechSynthesis.getVoices();
-    };
+function isSoundEnabled() {
+    return audioCtx !== null && audioCtx.state === 'running';
 }
 
-function playAlertSound(type, bossName) {
-    try {
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioCtx.createOscillator();
-        const gainNode = audioCtx.createGain();
-        oscillator.type = 'sine';
-        let now = audioCtx.currentTime;
+// 喚醒音效引擎。一定要在使用者點擊或按鍵的當下呼叫，瀏覽器才會放行。
+function unlockSound() {
+    if (audioCtx && audioCtx.state !== 'running') {
+        audioCtx.resume().catch(() => {});
+    }
+}
 
-        if (type === '15min') {
-            oscillator.frequency.setValueAtTime(784, now);
-            gainNode.gain.setValueAtTime(0.2, now);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-            oscillator.start(now);
-            oscillator.stop(now + 0.3);
-            speakMessage(`${bossName}將於15分鐘後重生`);
-        } else if (type === '10min') {
-            oscillator.frequency.setValueAtTime(880, now);
-            gainNode.gain.setValueAtTime(0.2, now);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-            oscillator.start(now);
-            oscillator.stop(now + 0.3);
-            speakMessage(`${bossName}將於10分鐘後重生`);
-        } else if (type === '5min') {
-            oscillator.frequency.setValueAtTime(1046, now);
-            gainNode.gain.setValueAtTime(0.2, now);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-            setTimeout(() => {
-                try {
-                    const ctx2 = new (window.AudioContext || window.webkitAudioContext)();
-                    const osc2 = ctx2.createOscillator();
-                    const gain2 = ctx2.createGain();
-                    osc2.type = 'sine';
-                    osc2.frequency.setValueAtTime(1046, ctx2.currentTime);
-                    gain2.gain.setValueAtTime(0.2, ctx2.currentTime);
-                    gain2.gain.exponentialRampToValueAtTime(0.01, ctx2.currentTime + 0.2);
-                    osc2.connect(gain2);
-                    gain2.connect(ctx2.destination);
-                    osc2.start();
-                    osc2.stop(ctx2.currentTime + 0.2);
-                } catch(err) {}
-            }, 250);
-            oscillator.connect(gainNode);
-            gainNode.connect(audioCtx.destination);
-            oscillator.start(now);
-            oscillator.stop(now + 0.2);
-            speakMessage(`${bossName}將於5分鐘後重生`);
-        } else if (type === 'spawn') {
-            oscillator.frequency.setValueAtTime(659.25, now);
-            oscillator.frequency.setValueAtTime(987.77, now + 0.4);
-            gainNode.gain.setValueAtTime(0.3, now);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, now + 1.2);
-            oscillator.connect(gainNode);
-            gainNode.connect(audioCtx.destination);
-            oscillator.start(now);
-            oscillator.stop(now + 1.2);
-            speakMessage(`${bossName}已經重生！請前往擊殺`);
+// ---- 嗶聲 ----
+
+// 播放一個音。整個程式只有這裡會把聲音接到喇叭，所以不會再發生「忘了接」而沒聲音。
+function playNote(startAt, note) {
+    const oscillator = audioCtx.createOscillator();   // 振盪器：產生聲波
+    const gainNode = audioCtx.createGain();           // 增益節點：控制音量
+    const begin = startAt + note.at;
+    const end = begin + note.dur;
+
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(note.freq, begin);
+    if (note.freq2) {
+        oscillator.frequency.setValueAtTime(note.freq2, begin + note.freq2At);
+    }
+    gainNode.gain.setValueAtTime(note.vol, begin);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, end);   // 漸弱
+
+    oscillator.connect(gainNode);              // 振盪器 → 音量控制
+    gainNode.connect(audioCtx.destination);    // 音量控制 → 喇叭
+    oscillator.start(begin);
+    oscillator.stop(end);
+    return oscillator;
+}
+
+// 播放一種提醒音（由 ALERT_SOUNDS 裡的一到多個音組成），全部響完後呼叫 onEnded。
+function playBeeps(soundName, onEnded) {
+    const notes = ALERT_SOUNDS[soundName];
+    if (!audioCtx || !notes) {
+        onEnded();
+        return;
+    }
+
+    const startAt = audioCtx.currentTime;
+    let lastOscillator = null;
+    let lastEnd = 0;
+    notes.forEach(note => {
+        const oscillator = playNote(startAt, note);
+        if (note.at + note.dur >= lastEnd) {
+            lastEnd = note.at + note.dur;
+            lastOscillator = oscillator;
         }
+    });
+    lastOscillator.onended = onEnded;   // 最晚結束的那個音響完時通知
+}
+
+// ---- 語音 ----
+
+// 預設語音：優先用 Chrome 內建的「Google 國語（臺灣）」，沒有的話依序找其他臺灣國語、其他國語。
+function pickDefaultVoice(voices) {
+    const taiwan = voices.filter(v => /^(zh|cmn)[-_](Hant[-_])?TW/i.test(v.lang));
+    const mandarin = voices.filter(v => !/HK|MO|yue/i.test(v.lang) && !/Cantonese|粵|粤/.test(v.name));
+    return taiwan.find(v => v.name.startsWith('Google'))
+        || taiwan[0]
+        || mandarin[0]
+        || voices[0]
+        || null;
+}
+
+// 讀取瀏覽器的語音清單，更新下拉選單。清單是非同步載入的，所以載好之後瀏覽器會再呼叫一次。
+function refreshVoices() {
+    const select = document.getElementById('voice-select');
+    chineseVoices = window.speechSynthesis.getVoices().filter(v => /^(zh|cmn|yue)/i.test(v.lang));
+    // 使用者手動選過就沿用，否則用預設
+    selectedVoice = chineseVoices.find(v => v.name === pickedVoiceName) || pickDefaultVoice(chineseVoices);
+
+    select.innerHTML = '';
+    if (chineseVoices.length === 0) {
+        select.add(new Option('系統預設語音', ''));
+        select.disabled = true;
+        return;
+    }
+    select.disabled = false;
+    chineseVoices.forEach(voice => {
+        select.add(new Option(`${voice.name} · ${voice.lang}`, voice.name));
+    });
+    select.value = selectedVoice.name;
+}
+
+// 念一句話，念完（或失敗）後呼叫 onDone。
+function speak(text, onDone) {
+    if (!speechSupported) {
+        onDone();
+        return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    if (selectedVoice) {
+        utterance.voice = selectedVoice;
+        utterance.lang = selectedVoice.lang;
+    } else {
+        utterance.lang = 'zh-TW';
+    }
+    utterance.rate = 1;    // 語速（1 = 正常）
+    utterance.pitch = 1;   // 音調（1 = 正常）
+    utterance.onend = onDone;
+    utterance.onerror = onDone;
+    currentUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+}
+
+// ---- 提醒佇列 ----
+
+// 把一則提醒排進佇列。soundName 給 null 代表只念語音、不嗶。
+function queueAlert(soundName, text) {
+    alertQueue.push({ soundName, text });
+    playNextAlert();
+}
+
+function playNextAlert() {
+    if (alertPlaying || alertQueue.length === 0) return;
+    alertPlaying = true;
+    const current = alertQueue.shift();
+
+    let beepDone = false;
+    let speechDone = false;
+    let finished = false;
+
+    // 嗶聲和語音都結束，才算這一則播完，接著播下一則
+    function finishIfBothDone() {
+        if (finished || !beepDone || !speechDone) return;
+        finished = true;
+        clearTimeout(watchdog);
+        alertPlaying = false;
+        playNextAlert();
+    }
+
+    // 保險：萬一瀏覽器一直沒回報「播完了」（語音引擎偶爾會卡住），時間到就強制結束這一則，
+    // 不然後面排隊的提醒會永遠等不到。
+    const watchdog = setTimeout(() => {
+        if (speechSupported) window.speechSynthesis.cancel();
+        beepDone = true;
+        speechDone = true;
+        finishIfBothDone();
+    }, ALERT_TIMEOUT_MS);
+
+    try {
+        playBeeps(current.soundName, () => { beepDone = true; finishIfBothDone(); });
     } catch (e) {
-        console.log("音效或語音需要點擊網頁互動後才能啟用");
+        console.error('嗶聲播放失敗：', e);
+        beepDone = true;
+    }
+    try {
+        speak(current.text, () => { speechDone = true; finishIfBothDone(); });
+    } catch (e) {
+        console.error('語音播放失敗：', e);
+        speechDone = true;
+    }
+    finishIfBothDone();
+}
+
+// 倒數計時觸發的提醒都走這裡。
+// 聲音還沒啟用就直接略過，不會留到啟用之後才補播一堆過期的提醒。
+function announce(stage, bossName) {
+    if (!isSoundEnabled()) return;
+    queueAlert(stage.sound, stage.message(bossName));
+}
+
+// ---- 聲音設定面板 ----
+
+function updateSoundStatus() {
+    const statusEl = document.getElementById('sound-status');
+    const buttonEl = document.getElementById('sound-button');
+
+    if (!audioCtx) {
+        statusEl.textContent = '🔇 聲音：此瀏覽器不支援';
+        statusEl.className = 'sound-status off';
+        buttonEl.disabled = true;
+        return;
+    }
+
+    const enabled = isSoundEnabled();
+    statusEl.textContent = enabled ? '🔊 聲音：已啟用' : '🔇 聲音：尚未啟用（請按「啟用聲音」）';
+    statusEl.className = 'sound-status ' + (enabled ? 'on' : 'off');
+    buttonEl.textContent = enabled ? '🔔 測試聲音' : '🔊 啟用聲音';
+}
+
+// 「啟用聲音／測試聲音」按鈕：喚醒音效引擎，並實際播一次讓使用者確認聽得到。
+function onSoundButtonClick() {
+    unlockSound();
+    if (speechSupported && chineseVoices.length === 0) refreshVoices();
+    // 直接排進佇列，不經過 announce() 的檢查：這時引擎正在喚醒，馬上就會開始出聲
+    queueAlert('5min', '聲音提醒已啟用');
+}
+
+// 換語音時念一句讓使用者試聽
+function onVoiceChange(event) {
+    pickedVoiceName = event.target.value;
+    selectedVoice = chineseVoices.find(v => v.name === pickedVoiceName) || null;
+    unlockSound();
+    queueAlert(null, '這是目前選擇的語音');
+}
+
+function initSoundPanel() {
+    document.getElementById('sound-button').addEventListener('click', onSoundButtonClick);
+
+    // 使用者只要點過網頁或按過鍵盤，就順便喚醒音效引擎（不一定要按「啟用聲音」按鈕）
+    ['pointerup', 'touchend', 'click', 'keydown'].forEach(type => {
+        document.addEventListener(type, unlockSound);
+    });
+
+    // 音效引擎的狀態一有變化（暫停 ↔ 運作中）就更新畫面
+    if (audioCtx) audioCtx.addEventListener('statechange', updateSoundStatus);
+    updateSoundStatus();
+
+    if (speechSupported) {
+        window.speechSynthesis.cancel();   // 清掉上次瀏覽殘留、還沒念完的語音
+        window.speechSynthesis.onvoiceschanged = refreshVoices;
+        refreshVoices();
+        document.getElementById('voice-select').addEventListener('change', onVoiceChange);
+    } else {
+        document.getElementById('voice-label').style.display = 'none';
     }
 }
 
@@ -288,11 +512,7 @@ function setRemain(originalIndex) {
     let m = parseInt(boss.inputM) || 0;
 
     let remainMs = (h * 3600 + m * 60) * 1000;
-    boss.targetTimestamp = new Date().getTime() + remainMs;
-    boss.alert15Min = false;
-    boss.alert10Min = false;
-    boss.alert5Min = false;
-    boss.alertSpawn = false;
+    setTarget(boss, new Date().getTime() + remainMs);
     lastSortedOrder = ""; 
     render(); 
 }
@@ -302,20 +522,16 @@ function nextRound(originalIndex) {
     if (!boss) return;
 
     if (boss.type === 'fixed') {
-        boss.targetTimestamp = getNextFixedTimestamp(boss.fixedTimes, boss.activeDays);
+        setTarget(boss, getNextFixedTimestamp(boss.fixedTimes, boss.activeDays));
     } else {
         let intervalMs = (boss.hours * 3600 + boss.minutes * 60) * 1000;
         let baseTime = (boss.targetTimestamp && boss.targetTimestamp < new Date().getTime()) 
                      ? boss.targetTimestamp 
                      : new Date().getTime();
 
-        boss.targetTimestamp = baseTime + intervalMs;
+        setTarget(boss, baseTime + intervalMs);
     }
 
-    boss.alert15Min = false;
-    boss.alert10Min = false;
-    boss.alert5Min = false;
-    boss.alertSpawn = false;
     lastSortedOrder = ""; 
     render();
 }
@@ -324,14 +540,10 @@ function clearDeath(originalIndex) {
     let boss = state.find(b => b.originalIndex === originalIndex);
     if (boss) {
         if (boss.type === 'fixed') {
-            boss.targetTimestamp = getNextFixedTimestamp(boss.fixedTimes, boss.activeDays);
+            setTarget(boss, getNextFixedTimestamp(boss.fixedTimes, boss.activeDays));
         } else {
-            boss.targetTimestamp = null;
+            setTarget(boss, null);
         }
-        boss.alert15Min = false;
-        boss.alert10Min = false;
-        boss.alert5Min = false;
-        boss.alertSpawn = false;
         lastSortedOrder = ""; 
         render();
     }
@@ -340,6 +552,7 @@ function clearDeath(originalIndex) {
 function updateTimers() {
     let now = new Date().getTime();
     let needReorder = false;
+    let dueAlerts = [];   // 這一輪要播的提醒。先收集起來，最後依緊急程度排好再播
 
     state.forEach((boss) => {
         if (!boss.visible) return;
@@ -348,6 +561,11 @@ function updateTimers() {
         let nextEl = document.getElementById(`next_${boss.originalIndex}`);
         let nextBtnEl = document.getElementById(`btn_next_${boss.originalIndex}`);
         if (!timerEl || !nextEl || !nextBtnEl) return;
+
+        // 固定王：「已重生」顯示滿 3 分鐘後，自動換成下一場（不用再手動按「下一輪」）
+        if (boss.type === 'fixed' && boss.targetTimestamp && now - boss.targetTimestamp >= FIXED_SPAWN_HOLD_MS) {
+            setTarget(boss, getCurrentFixedTarget(boss, now));
+        }
 
         if (boss.type === 'fixed' && boss.id === 'b_shishima' && !isFixedDayActive(boss.activeDays)) {
             timerEl.innerText = "💤 今日非開放日";
@@ -373,32 +591,22 @@ function updateTimers() {
 
         let diff = boss.targetTimestamp - now;
 
+        // 倒數走進新的一格（15 分 → 10 分 → 5 分 → 重生）就提醒一次。
+        // 如果一次跨過好幾格（例如電腦睡眠後醒來），只提醒最新的那一格。
+        let reached = countReachedStages(diff);
+        if (reached > boss.alertStage) {
+            boss.alertStage = reached;
+            dueAlerts.push({ stageIndex: reached - 1, bossName: boss.name });
+            if (reached === ALERT_STAGES.length) needReorder = true;
+        }
+
         if (diff <= 0) {
             timerEl.innerText = "🔥 已重生！";
             timerEl.className = "timer-display warning";
             nextBtnEl.style.display = "block";
-
-            if (!boss.alertSpawn) {
-                boss.alertSpawn = true;
-                playAlertSound('spawn', boss.name);
-                needReorder = true;
-            }
         } else {
             nextBtnEl.style.display = "none";
             let totalSec = Math.floor(diff / 1000);
-
-            if (totalSec <= 900 && totalSec > 600 && !boss.alert15Min) {
-                boss.alert15Min = true;
-                playAlertSound('15min', boss.name);
-            }
-            if (totalSec <= 600 && totalSec > 300 && !boss.alert10Min) {
-                boss.alert10Min = true;
-                playAlertSound('10min', boss.name);
-            }
-            if (totalSec <= 300 && !boss.alert5Min) {
-                boss.alert5Min = true;
-                playAlertSound('5min', boss.name);
-            }
 
             let h = Math.floor(totalSec / 3600);
             let m = Math.floor((totalSec % 3600) / 60);
@@ -415,6 +623,10 @@ function updateTimers() {
             }
         }
     });
+
+    // 同一秒有好幾隻王要提醒時，越接近重生的越先播（已重生 → 5 分 → 10 分 → 15 分）
+    dueAlerts.sort((a, b) => b.stageIndex - a.stageIndex);
+    dueAlerts.forEach(due => announce(ALERT_STAGES[due.stageIndex], due.bossName));
 
     // 定期檢查是否需要依照倒數時間重新排序
     let currentVisible = state.filter(b => b.visible);
@@ -434,6 +646,7 @@ function updateTimers() {
     }
 }
 
+initSoundPanel();
 initFilterControls();
 setInterval(updateTimers, 1000);
 render();

@@ -8,7 +8,20 @@
 <body>
 
     <h2>⚔️ 打王計時器 ⚔️</h2>
-    
+
+    <!-- 聲音設定：啟用／測試聲音、目前狀態、語音選擇 -->
+    <div class="control-panel">
+        <h3>🔊 聲音設定</h3>
+        <div class="sound-controls">
+            <button type="button" id="sound-button" class="sound-button">🔊 啟用聲音</button>
+            <span id="sound-status" class="sound-status off">🔇 聲音：尚未啟用</span>
+            <label id="voice-label" class="voice-label">
+                語音：
+                <select id="voice-select" class="voice-select"></select>
+            </label>
+        </div>
+    </div>
+
     <!-- 顯示/隱藏 控制面板 -->
     <div class="control-panel">
         <h3>⚙️ 王列表顯示設定</h3>
