@@ -2,34 +2,72 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
+    <!-- 手機版必備：告訴手機「用螢幕實際的寬度排版」，少了這行手機會把網頁當成電腦版再整個縮小 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#161616">
     <title>打王計時器</title>
+
+    <!-- 「加入主畫面」相關設定：圖示、名稱、全螢幕開啟 -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" href="images/icon-192.png">
+    <link rel="apple-touch-icon" href="images/icon-180.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="打王計時器">
+
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-tab="timers">
 
-    <h2>⚔️ 打王計時器 ⚔️</h2>
+    <!-- 頁首：手機版會固定在畫面最上方，右邊是聲音開關 -->
+    <header class="app-header">
+        <h2>⚔️ 打王計時器 ⚔️</h2>
+        <button type="button" id="sound-chip" class="sound-chip off">🔇 啟用聲音</button>
+    </header>
 
-    <!-- 聲音設定：啟用／測試聲音、目前狀態、使用中的語音 -->
-    <div class="control-panel">
-        <h3>🔊 聲音設定</h3>
-        <div class="sound-controls">
-            <button type="button" id="sound-button" class="sound-button">🔊 啟用聲音</button>
-            <span id="sound-status" class="sound-status off">🔇 聲音：尚未啟用</span>
-            <span id="voice-name" class="voice-name"></span>
+    <!-- 設定區：電腦版直接顯示在上方；手機版收在底部的「設定」分頁 -->
+    <div class="settings-area">
+
+        <!-- 聲音設定：啟用／測試聲音、目前狀態、使用中的語音 -->
+        <div class="control-panel">
+            <h3>🔊 聲音設定</h3>
+            <div class="sound-controls">
+                <button type="button" id="sound-button" class="sound-button">🔊 啟用聲音</button>
+                <span id="sound-status" class="sound-status off">🔇 聲音：尚未啟用</span>
+                <span id="voice-name" class="voice-name"></span>
+            </div>
         </div>
+
+        <!-- 顯示/隱藏 控制面板 -->
+        <div class="control-panel">
+            <h3>⚙️ 王列表顯示設定</h3>
+            <div class="checkbox-group" id="filter-controls"></div>
+        </div>
+
+        <!-- 螢幕恆亮：只有手機版、而且瀏覽器支援時才會顯示 -->
+        <div class="control-panel wake-panel" id="wake-panel">
+            <h3>📱 螢幕</h3>
+            <label class="checkbox-label">
+                <input type="checkbox" id="wake-toggle">
+                螢幕保持恆亮
+            </label>
+            <div class="wake-hint" id="wake-hint">開著這個畫面時手機不會自動熄屏，提醒才不會漏掉。</div>
+        </div>
+
     </div>
 
-    <!-- 顯示/隱藏 控制面板 -->
-    <div class="control-panel">
-        <h3>⚙️ 王列表顯示設定</h3>
-        <div class="checkbox-group" id="filter-controls"></div>
-    </div>
-
-    <!-- 主排版：左側循環王雙欄，右側固定王單欄 -->
+    <!-- 主排版：左側循環王雙欄，右側固定王單欄（手機版是「計時」分頁） -->
     <div class="main-layout">
         <div class="normal-container" id="normal-container"></div>
         <div class="fixed-container" id="fixed-container"></div>
     </div>
+
+    <!-- 手機版底部的分頁列（電腦版不顯示） -->
+    <nav class="tab-bar">
+        <button type="button" class="tab-button active" data-tab="timers"><span class="tab-icon">⏱️</span>計時</button>
+        <button type="button" class="tab-button" data-tab="settings"><span class="tab-icon">⚙️</span>設定</button>
+    </nav>
 
 <script src="bosses.js"></script>
 <script src="app.js"></script>

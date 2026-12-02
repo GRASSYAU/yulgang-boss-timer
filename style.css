@@ -143,6 +143,16 @@
         .boss-card.fixed-card .next-time {
             font-size: 0.8em;
         }
+        .boss-card.fixed-card .boss-header {
+            margin-bottom: 6px;
+        }
+        .boss-card.fixed-card .boss-title {
+            margin-bottom: 3px;
+        }
+        .boss-schedule {
+            font-size: 0.8em;
+            color: #ffb74d;
+        }
 
         .boss-header {
             display: flex;
@@ -256,3 +266,276 @@
             margin-top: 5px;
         }
         @keyframes blink { 50% { opacity: 0.4; } }
+
+        /* 只有手機版會用到的元素，電腦版先藏起來 */
+        .sound-chip,
+        .tab-bar,
+        .wake-panel {
+            display: none;
+        }
+        .wake-hint {
+            margin-top: 4px;
+            font-size: 0.85em;
+            color: #90a4ae;
+        }
+
+        /* =====================================================================
+           手機版（螢幕寬度 750px 以下）：App 式版面
+           頁首固定在上方、底部有分頁列、卡片改成一欄的清單
+           ===================================================================== */
+        @media (max-width: 750px) {
+            body {
+                padding: 0 0 calc(62px + env(safe-area-inset-bottom)) 0;   /* 下方留位置給分頁列 */
+                font-size: 15px;
+                -webkit-text-size-adjust: 100%;
+            }
+            button,
+            input,
+            label {
+                touch-action: manipulation;              /* 連點按鈕時不要觸發「點兩下放大」 */
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            /* ---- 頁首 ---- */
+            .app-header {
+                position: sticky;
+                top: 0;
+                z-index: 20;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
+                background: #161616;
+                border-bottom: 1px solid #2c2c2c;
+            }
+            .app-header h2 {
+                margin: 0;
+                font-size: 1.2em;
+            }
+            .sound-chip {
+                display: inline-flex;
+                align-items: center;
+                min-height: 36px;
+                margin: 0;
+                padding: 0 14px;
+                border-radius: 18px;
+                font-size: 0.9em;
+                white-space: nowrap;
+            }
+            .sound-chip.on {
+                background: #1b3a1f;
+                color: #81c784;
+                border: 1px solid #2e7d32;
+            }
+
+            /* ---- 底部分頁列 ---- */
+            .tab-bar {
+                display: flex;
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                z-index: 20;
+                background: #161616;
+                border-top: 1px solid #2c2c2c;
+                padding-bottom: env(safe-area-inset-bottom);
+            }
+            .tab-button {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 2px;
+                margin: 0;
+                padding: 8px 0 7px 0;
+                border-radius: 0;
+                background: none;
+                color: #90a4ae;
+                font-size: 0.8em;
+                font-weight: normal;
+            }
+            .tab-button:hover { background: none; }
+            .tab-button.active {
+                color: #ff9800;
+                font-weight: bold;
+            }
+            .tab-icon {
+                font-size: 1.6em;
+                line-height: 1;
+            }
+
+            /* 一次只顯示一個分頁 */
+            body[data-tab="timers"] .settings-area { display: none; }
+            body[data-tab="settings"] .main-layout { display: none; }
+
+            /* ---- 「設定」分頁 ---- */
+            .settings-area {
+                padding: 12px;
+            }
+            .control-panel {
+                padding: 14px;
+                margin-bottom: 12px;
+            }
+            .sound-button {
+                min-height: 40px;
+                padding: 0 16px;
+            }
+            .checkbox-group {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 2px 12px;
+            }
+            .checkbox-label {
+                min-height: 42px;
+                font-size: 1em;
+                gap: 10px;
+            }
+            .checkbox-label input {
+                width: 20px;
+                height: 20px;
+                margin: 0;
+            }
+            .wake-panel.supported {
+                display: block;      /* 瀏覽器支援螢幕恆亮才顯示（由 app.js 加上 supported） */
+            }
+
+            /* ---- 「計時」分頁 ---- */
+            .main-layout {
+                padding: 12px;
+                gap: 18px;
+                align-items: stretch;
+            }
+            .fixed-container {
+                order: -1;          /* 固定王排到最上面 */
+                width: auto;
+                gap: 8px;
+            }
+            .normal-container {
+                gap: 10px;
+            }
+            .fixed-container::before,
+            .normal-container::before {
+                font-size: 0.9em;
+                font-weight: bold;
+                color: #ffb74d;
+            }
+            .fixed-container::before { content: "📅 固定時間"; }
+            .normal-container::before { content: "⏱️ 循環王"; }
+
+            /* ---- 卡片：左邊頭像和名稱，右邊大大的倒數 ---- */
+            .boss-card,
+            .boss-card.fixed-card {
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr) auto;
+                grid-template-areas:
+                    "avatar title  timer"
+                    "avatar title  next"
+                    "sched  sched  sched"
+                    "action action action"
+                    "button button button";
+                column-gap: 10px;
+                align-items: center;
+                padding: 12px;
+                opacity: 1;
+            }
+            .boss-header,
+            .boss-info-container {
+                display: contents;   /* 讓裡面的頭像、名稱直接成為卡片格線的一格 */
+            }
+            .boss-avatar,
+            .boss-card.fixed-card .boss-avatar {
+                grid-area: avatar;
+                width: 46px;
+                height: 46px;
+            }
+            .boss-title,
+            .boss-card.fixed-card .boss-title {
+                grid-area: title;
+                flex-wrap: wrap;
+                justify-content: flex-start;
+                gap: 4px 8px;
+                margin: 0;
+                font-size: 1.05em;
+            }
+            .boss-schedule {
+                grid-area: sched;
+                margin-top: 8px;
+                font-size: 0.85em;
+            }
+            .timer-display,
+            .boss-card.fixed-card .timer-display {
+                grid-area: timer;
+                align-self: end;
+                text-align: right;
+                padding: 0;
+                font-size: 1.3em;
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;   /* 數字等寬，倒數時不會左右晃動 */
+            }
+            .timer-label {
+                display: none;       /* 手機版只留數字，省空間 */
+            }
+            .timer-display.idle,
+            .boss-card.fixed-card .timer-display.idle {
+                font-size: 0.95em;   /* 還沒開始倒數的狀態用淡一點的字，才不會搶走倒數中的王的注意力 */
+                font-weight: normal;
+                color: #78909c;
+            }
+            .next-time,
+            .boss-card.fixed-card .next-time {
+                grid-area: next;
+                align-self: start;
+                text-align: right;
+                margin-top: 2px;
+                font-size: 0.8em;
+                white-space: nowrap;
+            }
+            .action-box {
+                grid-area: action;
+                margin: 10px 0 0 0;
+                padding: 8px 10px;
+                font-size: 0.95em;
+            }
+            .row-line,
+            .time-input-group {
+                gap: 6px;
+            }
+            .row-line > span {
+                white-space: nowrap;
+            }
+            input.time-input {
+                width: 50px;
+                height: 38px;
+                padding: 0;
+                font-size: 16px;     /* iPhone 上輸入框字體小於 16px 會自動放大畫面，所以固定 16px */
+            }
+            .time-input-group button {
+                flex-shrink: 0;
+                min-height: 38px;
+                margin-left: 0;
+                padding: 0 14px;
+                font-size: 0.95em;
+                white-space: nowrap;
+            }
+            button.next-round {
+                grid-area: button;
+                min-height: 44px;
+                margin-top: 10px;
+                font-size: 1em;
+            }
+        }
+
+        /* 更窄的手機（寬度 380px 以下）：拿掉「剩餘：」字樣，把空間留給輸入框和按鈕 */
+        @media (max-width: 380px) {
+            .row-line > span {
+                display: none;
+            }
+            .time-input-group {
+                width: 100%;
+            }
+            input.time-input {
+                flex: 1;
+                min-width: 0;
+            }
+        }

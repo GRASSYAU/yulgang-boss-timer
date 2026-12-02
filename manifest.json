@@ -1,0 +1,16 @@
+{
+    "name": "打王計時器",
+    "short_name": "打王計時器",
+    "description": "打王倒數計時與重生提醒",
+    "lang": "zh-TW",
+    "start_url": "./",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#121212",
+    "theme_color": "#161616",
+    "icons": [
+        { "src": "images/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "images/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "images/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}

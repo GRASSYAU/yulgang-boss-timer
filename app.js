@@ -345,6 +345,11 @@ function updateSoundStatus() {
     statusEl.textContent = enabled ? '🔊 聲音：已啟用' : '🔇 聲音：尚未啟用（請按「啟用聲音」）';
     statusEl.className = 'sound-status ' + (enabled ? 'on' : 'off');
     buttonEl.textContent = enabled ? '🔔 測試聲音' : '🔊 啟用聲音';
+
+    // 手機版頁首的聲音開關
+    const chipEl = document.getElementById('sound-chip');
+    chipEl.textContent = enabled ? '🔊 聲音已開' : '🔇 啟用聲音';
+    chipEl.className = 'sound-chip ' + (enabled ? 'on' : 'off');
 }
 
 // 「啟用聲音／測試聲音」按鈕：喚醒音效引擎，並實際播一次讓使用者確認聽得到。
@@ -357,6 +362,7 @@ function onSoundButtonClick() {
 
 function initSoundPanel() {
     document.getElementById('sound-button').addEventListener('click', onSoundButtonClick);
+    document.getElementById('sound-chip').addEventListener('click', onSoundButtonClick);
 
     // 使用者只要點過網頁或按過鍵盤，就順便喚醒音效引擎（不一定要按「啟用聲音」按鈕）
     ['pointerup', 'touchend', 'click', 'keydown'].forEach(type => {
@@ -426,9 +432,9 @@ function render() {
                     <div class="row-line">
                         <span>⏱️ 剩餘：</span>
                         <div class="time-input-group">
-                            <input type="text" class="time-input" id="remain_h_${boss.originalIndex}" value="${boss.inputH}" maxlength="2" onchange="updateInputVal(${boss.originalIndex})">
+                            <input type="text" class="time-input" id="remain_h_${boss.originalIndex}" value="${boss.inputH}" maxlength="2" inputmode="numeric" onchange="updateInputVal(${boss.originalIndex})">
                             <span class="time-separator">:</span>
-                            <input type="text" class="time-input" id="remain_m_${boss.originalIndex}" value="${boss.inputM}" maxlength="2" onchange="updateInputVal(${boss.originalIndex})">
+                            <input type="text" class="time-input" id="remain_m_${boss.originalIndex}" value="${boss.inputM}" maxlength="2" inputmode="numeric" onchange="updateInputVal(${boss.originalIndex})">
                             <button onclick="setRemain(${boss.originalIndex})">帶入</button>
                             <button class="clear" onclick="clearDeath(${boss.originalIndex})">重置</button>
                         </div>
@@ -450,14 +456,14 @@ function render() {
             let subText = (boss.id === 'b_shishima') ? '四~日' : '每日';
 
             card.innerHTML = `
-                <div class="boss-header" style="margin-bottom: 6px;">
+                <div class="boss-header">
                     <img src="${boss.img}" class="boss-avatar" alt="boss">
                     <div class="boss-info-container">
-                        <div class="boss-title" style="margin-bottom: 3px;">
+                        <div class="boss-title">
                             <span>${boss.name}</span>
                             <span class="badge fixed-spawn">${subText}</span>
                         </div>
-                        <div style="font-size: 0.8em; color: #ffb74d;">📅 ${boss.fixedTimes.join(', ')}</div>
+                        <div class="boss-schedule">📅 ${boss.fixedTimes.join(', ')}</div>
                     </div>
                 </div>
                 <div id="timer_${boss.originalIndex}" class="timer-display">等待狀態</div>
@@ -503,12 +509,10 @@ function nextRound(originalIndex) {
     if (boss.type === 'fixed') {
         setTarget(boss, getNextFixedTimestamp(boss.fixedTimes, boss.activeDays));
     } else {
+        // 循環王要 1-4 線全部打完才開始倒數，所以從「按下按鈕的這一刻」起算，
+        // 而不是從上一次重生的時間起算。
         let intervalMs = (boss.hours * 3600 + boss.minutes * 60) * 1000;
-        let baseTime = (boss.targetTimestamp && boss.targetTimestamp < new Date().getTime()) 
-                     ? boss.targetTimestamp 
-                     : new Date().getTime();
-
-        setTarget(boss, baseTime + intervalMs);
+        setTarget(boss, new Date().getTime() + intervalMs);
     }
 
     lastSortedOrder = ""; 
@@ -548,15 +552,15 @@ function updateTimers() {
 
         if (boss.type === 'fixed' && boss.id === 'b_shishima' && !isFixedDayActive(boss.activeDays)) {
             timerEl.innerText = "💤 今日非開放日";
-            timerEl.className = "timer-display";
+            timerEl.className = "timer-display idle";
             nextEl.innerText = "";
             nextBtnEl.style.display = "none";
             return;
         }
 
         if (!boss.targetTimestamp && boss.type !== 'fixed') {
-            timerEl.innerText = "狀態：等待輸入時間";
-            timerEl.className = "timer-display";
+            timerEl.innerHTML = '<span class="timer-label">狀態：</span>等待輸入時間';
+            timerEl.className = "timer-display idle";
             nextEl.innerText = "";
             nextBtnEl.style.display = "none";
             return;
@@ -594,10 +598,10 @@ function updateTimers() {
             let timeStr = h > 0 ? `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
             
             if (totalSec <= 600) {
-                timerEl.innerText = `⚠️ 剩餘 ${timeStr}`;
+                timerEl.innerHTML = `<span class="timer-label">⚠️ 剩餘 </span>${timeStr}`;
                 timerEl.className = "timer-display warning";
             } else {
-                timerEl.innerText = `⏳ 倒數：${timeStr}`;
+                timerEl.innerHTML = `<span class="timer-label">⏳ 倒數：</span>${timeStr}`;
                 timerEl.className = "timer-display";
             }
         }
@@ -625,7 +629,81 @@ function updateTimers() {
     }
 }
 
+// =====================================================================
+// 手機版：底部分頁列、螢幕恆亮
+// =====================================================================
+
+// 底部分頁列：切換「計時」和「設定」。
+// 做法是改 <body> 上的 data-tab，要顯示哪一區交給 style.css 決定。
+function initTabs() {
+    const buttons = document.querySelectorAll('.tab-button');
+    buttons.forEach(button => {
+        button.addEventListener('click', () => {
+            document.body.dataset.tab = button.dataset.tab;
+            buttons.forEach(b => b.classList.toggle('active', b === button));
+            window.scrollTo(0, 0);
+        });
+    });
+}
+
+// ---- 螢幕恆亮（Screen Wake Lock API）----
+
+let wakeLock = null;           // 瀏覽器給的「恆亮鎖」，拿著它螢幕就不會自動熄滅
+let keepAwakeWanted = false;   // 使用者有沒有勾選螢幕恆亮
+
+// 向瀏覽器申請恆亮鎖。成功回傳 true；被拒絕（例如手機開了省電模式）回傳 false。
+// 申請需要一點時間，所以用 async／await 等它的結果。
+async function requestWakeLock() {
+    try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        return true;
+    } catch (e) {
+        wakeLock = null;
+        return false;
+    }
+}
+
+function initWakeLock() {
+    if (!('wakeLock' in navigator)) return;   // 瀏覽器不支援，就不顯示這個選項
+
+    const toggle = document.getElementById('wake-toggle');
+    const hint = document.getElementById('wake-hint');
+    const defaultHint = hint.textContent;
+    document.getElementById('wake-panel').classList.add('supported');
+
+    toggle.addEventListener('change', async () => {
+        keepAwakeWanted = toggle.checked;
+        hint.textContent = defaultHint;
+
+        if (!keepAwakeWanted) {
+            if (wakeLock) wakeLock.release();
+            wakeLock = null;
+            return;
+        }
+
+        const ok = await requestWakeLock();
+        if (!ok) {
+            keepAwakeWanted = false;
+            toggle.checked = false;
+            hint.textContent = '無法啟用螢幕恆亮，可能是手機開了省電模式。';
+        }
+    });
+
+    // 切到別的 App 或鎖定螢幕時，瀏覽器會自動收回恆亮鎖；回到這個畫面時要重新申請一次
+    document.addEventListener('visibilitychange', () => {
+        if (keepAwakeWanted && document.visibilityState === 'visible') {
+            requestWakeLock();
+        }
+    });
+}
+
+// =====================================================================
+// 啟動
+// =====================================================================
+
 initSoundPanel();
+initTabs();
+initWakeLock();
 initFilterControls();
 setInterval(updateTimers, 1000);
 render();
