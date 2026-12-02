@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>打王計時器</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <h2>⚔️ 打王計時器 ⚔️</h2>
+    
+    <!-- 顯示/隱藏 控制面板 -->
+    <div class="control-panel">
+        <h3>⚙️ 王列表顯示設定</h3>
+        <div class="checkbox-group" id="filter-controls"></div>
+    </div>
+
+    <!-- 主排版：左側循環王雙欄，右側固定王單欄 -->
+    <div class="main-layout">
+        <div class="normal-container" id="normal-container"></div>
+        <div class="fixed-container" id="fixed-container"></div>
+    </div>
+
+<script src="bosses.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
