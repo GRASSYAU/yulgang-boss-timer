@@ -64,20 +64,9 @@
         }
         .sound-status.on { color: #66bb6a; }
         .sound-status.off { color: #ff5252; }
-        .voice-label {
-            font-size: 0.95em;
-            display: flex;
-            align-items: center;
-            gap: 5px;
-        }
-        .voice-select {
-            background: #000;
-            color: #fff;
-            border: 1px solid #555;
-            border-radius: 4px;
-            padding: 4px 6px;
-            font-size: 0.95em;
-            max-width: 280px;
+        .voice-name {
+            font-size: 0.9em;
+            color: #90a4ae;
         }
 
         /* 整個大容器 */

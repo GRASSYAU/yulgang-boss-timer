@@ -151,9 +151,7 @@ function setTarget(boss, timestamp) {
 const audioCtx = createAudioContext();
 
 const speechSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-let chineseVoices = [];       // 瀏覽器提供的中文語音清單
 let selectedVoice = null;     // 目前使用的語音（null = 交給瀏覽器自己挑）
-let pickedVoiceName = null;   // 使用者在下拉選單手動選的語音名稱
 let currentUtterance = null;  // 正在念的句子。留著是為了避免它還沒念完就被瀏覽器回收，收不到「念完」的通知
 
 // 提醒佇列：一則提醒 = 一組嗶聲 + 一句語音。同一秒有好幾則時會排隊，一則播完才播下一則。
@@ -231,35 +229,25 @@ function playBeeps(soundName, onEnded) {
 
 // ---- 語音 ----
 
-// 預設語音：優先用 Chrome 內建的「Google 國語（臺灣）」，沒有的話依序找其他臺灣國語、其他國語。
-function pickDefaultVoice(voices) {
-    const taiwan = voices.filter(v => /^(zh|cmn)[-_](Hant[-_])?TW/i.test(v.lang));
-    const mandarin = voices.filter(v => !/HK|MO|yue/i.test(v.lang) && !/Cantonese|粵|粤/.test(v.name));
+// 挑選語音：固定用 Chrome 內建的女聲「Google 國語（臺灣）」。
+// 其他瀏覽器（Edge、Firefox、Safari、手機）沒有這個語音，就依序退回系統的臺灣國語、其他國語，
+// 至少還念得出來，不會整個沒有語音。
+function pickVoice(voices) {
+    const chinese = voices.filter(v => /^(zh|cmn|yue)/i.test(v.lang));
+    const taiwan = chinese.filter(v => /^(zh|cmn)[-_](Hant[-_])?TW/i.test(v.lang));
+    const mandarin = chinese.filter(v => !/HK|MO|yue/i.test(v.lang) && !/Cantonese|粵|粤/.test(v.name));
     return taiwan.find(v => v.name.startsWith('Google'))
         || taiwan[0]
         || mandarin[0]
-        || voices[0]
+        || chinese[0]
         || null;
 }
 
-// 讀取瀏覽器的語音清單，更新下拉選單。清單是非同步載入的，所以載好之後瀏覽器會再呼叫一次。
+// 讀取瀏覽器的語音清單、挑好要用的語音，並把名稱顯示在畫面上。
+// 語音清單是非同步載入的，所以載好之後瀏覽器會再呼叫這個函式一次。
 function refreshVoices() {
-    const select = document.getElementById('voice-select');
-    chineseVoices = window.speechSynthesis.getVoices().filter(v => /^(zh|cmn|yue)/i.test(v.lang));
-    // 使用者手動選過就沿用，否則用預設
-    selectedVoice = chineseVoices.find(v => v.name === pickedVoiceName) || pickDefaultVoice(chineseVoices);
-
-    select.innerHTML = '';
-    if (chineseVoices.length === 0) {
-        select.add(new Option('系統預設語音', ''));
-        select.disabled = true;
-        return;
-    }
-    select.disabled = false;
-    chineseVoices.forEach(voice => {
-        select.add(new Option(`${voice.name} · ${voice.lang}`, voice.name));
-    });
-    select.value = selectedVoice.name;
+    selectedVoice = pickVoice(window.speechSynthesis.getVoices());
+    document.getElementById('voice-name').textContent = '語音：' + (selectedVoice ? selectedVoice.name : '系統預設');
 }
 
 // 念一句話，念完（或失敗）後呼叫 onDone。
@@ -285,7 +273,7 @@ function speak(text, onDone) {
 
 // ---- 提醒佇列 ----
 
-// 把一則提醒排進佇列。soundName 給 null 代表只念語音、不嗶。
+// 把一則提醒排進佇列。
 function queueAlert(soundName, text) {
     alertQueue.push({ soundName, text });
     playNextAlert();
@@ -362,17 +350,9 @@ function updateSoundStatus() {
 // 「啟用聲音／測試聲音」按鈕：喚醒音效引擎，並實際播一次讓使用者確認聽得到。
 function onSoundButtonClick() {
     unlockSound();
-    if (speechSupported && chineseVoices.length === 0) refreshVoices();
+    if (speechSupported && !selectedVoice) refreshVoices();   // 語音清單可能還沒載好，再讀一次
     // 直接排進佇列，不經過 announce() 的檢查：這時引擎正在喚醒，馬上就會開始出聲
     queueAlert('5min', '聲音提醒已啟用');
-}
-
-// 換語音時念一句讓使用者試聽
-function onVoiceChange(event) {
-    pickedVoiceName = event.target.value;
-    selectedVoice = chineseVoices.find(v => v.name === pickedVoiceName) || null;
-    unlockSound();
-    queueAlert(null, '這是目前選擇的語音');
 }
 
 function initSoundPanel() {
@@ -391,9 +371,8 @@ function initSoundPanel() {
         window.speechSynthesis.cancel();   // 清掉上次瀏覽殘留、還沒念完的語音
         window.speechSynthesis.onvoiceschanged = refreshVoices;
         refreshVoices();
-        document.getElementById('voice-select').addEventListener('change', onVoiceChange);
     } else {
-        document.getElementById('voice-label').style.display = 'none';
+        document.getElementById('voice-name').textContent = '語音：此瀏覽器不支援（只有嗶聲）';
     }
 }
 
